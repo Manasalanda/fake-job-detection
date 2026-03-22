@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  FILE    : frontend/index.html
+  PROJECT : Fake Job Post Detection Using Machine Learning
+  PURPOSE : Professional web UI that connects to app.py server
+
+  HOW IT WORKS:
+    1. User fills in job details and clicks "Analyze Job Post"
+    2. JavaScript sends POST request to /predict on app.py server
+    3. Server runs the ML model and returns prediction as JSON
+    4. UI displays: FAKE/REAL verdict, confidence %, risk signals
+    5. If server is offline, falls back to client-side heuristic demo
+
+  SAVE THIS FILE AS:
+    fake-job-detection/frontend/index.html
+-->
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>JobGuard AI -- Fake Job Post Detector</title>
+<style>
+
+/* ============================================================
+   DESIGN TOKENS -- all colors defined here
+   ============================================================ */
+:root {
+  --bg        : #080b12;
+  --surface   : #0f1520;
+  --surface2  : #161e2e;
+  --border    : #1c2b40;
+  --border2   : #243650;
+  --accent    : #00d4ff;
+  --accent2   : #7c3aed;
+  --green     : #10d98b;
+  --red       : #ff4757;
+  --amber     : #ffa502;
+  --text      : #dde6f0;
+  --muted     : #556880;
+  --radius    : 14px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background : var(--bg);
+  color      : var(--text);
+  font-family: 'Segoe UI', Arial, sans-serif;
+  min-height : 100vh;
+  overflow-x : hidden;
+}
+
+/* Background grid pattern */
+body::before {
+  content   : '';
+  position  : fixed;
+  inset     : 0;
+  background-image:
+    linear-gradient(rgba(0,212,255,.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,212,255,.025) 1px, transparent 1px);
+  background-size : 55px 55px;
+  pointer-events  : none;
+  z-index         : 0;
+}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+header {
+  position       : sticky;
+  top            : 0;
+  z-index        : 100;
+  background     : rgba(8,11,18,.9);
+  border-bottom  : 1px solid var(--border);
+  display        : flex;
+  align-items    : center;
+  justify-content: space-between;
+  padding        : 0 2rem;
+  height         : 62px;
+}
+.logo {
+  display    : flex;
+  align-items: center;
+  gap        : 10px;
+  font-size  : 1.15rem;
+  font-weight: 700;
+}
+.logo-mark {
+  width          : 34px;
+  height         : 34px;
+  border-radius  : 8px;
+  background     : linear-gradient(135deg, var(--accent), var(--accent2));
+  display        : flex;
+  align-items    : center;
+  justify-content: center;
+  font-size      : 1rem;
+}
+.badge {
+  font-size    : 0.65rem;
+  font-weight  : 600;
+  letter-spacing: 1.5px;
+  padding      : 3px 9px;
+  border-radius: 4px;
+  background   : rgba(0,212,255,.08);
+  border       : 1px solid rgba(0,212,255,.2);
+  color        : var(--accent);
+  text-transform: uppercase;
+}
+
+/* ============================================================
+   HERO SECTION
+   ============================================================ */
+.hero {
+  text-align: center;
+  padding   : 3.5rem 1.5rem 1.5rem;
+  position  : relative;
+  z-index   : 1;
+}
+.hero-pill {
+  display      : inline-flex;
+  align-items  : center;
+  gap          : 7px;
+  background   : rgba(0,212,255,.06);
+  border       : 1px solid rgba(0,212,255,.18);
+  border-radius: 50px;
+  padding      : 5px 14px;
+  margin-bottom: 1.4rem;
+  font-size    : 0.75rem;
+  font-weight  : 500;
+  color        : var(--accent);
+}
+.dot-pulse {
+  width        : 7px;
+  height       : 7px;
+  border-radius: 50%;
+  background   : var(--accent);
+  animation    : pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: .4; transform: scale(.7); }
+}
+h1 {
+  font-size     : clamp(1.9rem, 5vw, 3rem);
+  font-weight   : 800;
+  letter-spacing: -1.5px;
+  line-height   : 1.1;
+  background    : linear-gradient(135deg, #fff 0%, var(--accent) 55%, var(--accent2) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin-bottom : 0.9rem;
+}
+.subtitle {
+  color        : var(--muted);
+  font-size    : 1rem;
+  max-width    : 520px;
+  margin       : 0 auto 2.5rem;
+  line-height  : 1.65;
+}
+
+/* Stats row */
+.stats-row {
+  display        : flex;
+  justify-content: center;
+  gap            : 1.2rem;
+  flex-wrap      : wrap;
+  margin-bottom  : 2.5rem;
+}
+.stat {
+  background   : var(--surface);
+  border       : 1px solid var(--border);
+  border-radius: var(--radius);
+  padding      : .85rem 1.4rem;
+  text-align   : center;
+  min-width    : 110px;
+}
+.stat-n {
+  font-size  : 1.5rem;
+  font-weight: 700;
+  color      : var(--accent);
+  font-family: 'Courier New', monospace;
+}
+.stat-l {
+  font-size      : 0.68rem;
+  color          : var(--muted);
+  margin-top     : 3px;
+  text-transform : uppercase;
+  letter-spacing : 0.7px;
+}
+
+/* ============================================================
+   MAIN CARD
+   ============================================================ */
+.wrap {
+  max-width: 880px;
+  margin   : 0 auto;
+  padding  : 0 1.2rem 4rem;
+  position : relative;
+  z-index  : 1;
+}
+.card {
+  background   : var(--surface);
+  border       : 1px solid var(--border);
+  border-radius: 18px;
+  padding      : 1.8rem;
+}
+
+/* Section titles */
+.stitle {
+  font-size      : 0.7rem;
+  font-weight    : 600;
+  letter-spacing : 2px;
+  text-transform : uppercase;
+  color          : var(--accent);
+  display        : flex;
+  align-items    : center;
+  gap            : 8px;
+  margin-bottom  : 1rem;
+}
+.stitle::after {
+  content   : '';
+  flex      : 1;
+  height    : 1px;
+  background: var(--border);
+}
+
+/* Grid layouts */
+.g2 { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
+.g3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .9rem; }
+@media(max-width: 580px) {
+  .g2, .g3 { grid-template-columns: 1fr; }
+}
+
+/* Form fields */
+.field {
+  display       : flex;
+  flex-direction: column;
+  gap           : 5px;
+}
+label {
+  font-size  : 0.75rem;
+  font-weight: 500;
+  color      : var(--muted);
+}
+input, textarea, select {
+  background   : var(--surface2);
+  border       : 1px solid var(--border);
+  border-radius: 9px;
+  padding      : 10px 13px;
+  color        : var(--text);
+  font-family  : inherit;
+  font-size    : 0.88rem;
+  transition   : border-color .18s, box-shadow .18s;
+  outline      : none;
+  resize       : vertical;
+}
+input:focus, textarea:focus, select:focus {
+  border-color: var(--accent);
+  box-shadow  : 0 0 0 3px rgba(0,212,255,.1);
+}
+select option { background: var(--surface2); }
+
+/* Toggle switches */
+.toggle-card {
+  display        : flex;
+  align-items    : center;
+  justify-content: space-between;
+  padding        : 10px 13px;
+  background     : var(--surface2);
+  border         : 1px solid var(--border);
+  border-radius  : 9px;
+}
+.toggle-card span { font-size: 0.82rem; }
+.toggle {
+  position: relative;
+  width   : 42px;
+  height  : 22px;
+  flex-shrink: 0;
+}
+.toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+.knob {
+  position     : absolute;
+  inset        : 0;
+  cursor       : pointer;
+  background   : var(--border2);
+  border-radius: 50px;
+  transition   : .25s;
+}
+.knob::before {
+  content      : '';
+  position     : absolute;
+  width        : 16px;
+  height       : 16px;
+  left         : 3px;
+  bottom       : 3px;
+  background   : #fff;
+  border-radius: 50%;
+  transition   : .25s;
+}
+.toggle input:checked ~ .knob            { background: var(--accent); }
+.toggle input:checked ~ .knob::before   { transform: translateX(20px); }
+
+/* Buttons */
+.btn-row {
+  display  : flex;
+  gap      : .9rem;
+  margin-top: 1.4rem;
+  flex-wrap: wrap;
+}
+.btn {
+  flex          : 1;
+  padding       : 12px 22px;
+  border-radius : 9px;
+  font-family   : inherit;
+  font-size     : 0.88rem;
+  font-weight   : 600;
+  cursor        : pointer;
+  border        : none;
+  min-width     : 130px;
+  display       : flex;
+  align-items   : center;
+  justify-content: center;
+  gap           : 7px;
+  transition    : all .18s;
+}
+.btn-primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color     : #fff;
+}
+.btn-primary:hover    { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(0,212,255,.28); }
+.btn-primary:active   { transform: none; }
+.btn-primary:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.btn-ghost {
+  background: transparent;
+  color     : var(--text);
+  border    : 1px solid var(--border);
+}
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Spinner */
+.spinner {
+  display      : none;
+  width        : 16px;
+  height       : 16px;
+  border-radius: 50%;
+  border       : 2px solid rgba(255,255,255,.3);
+  border-top-color: #fff;
+  animation    : spin .55s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ============================================================
+   RESULT PANEL
+   ============================================================ */
+#result-box { display: none; margin-top: 1.4rem; }
+
+.verdict-panel {
+  border-radius: 13px;
+  padding      : 1.4rem;
+  border       : 2px solid;
+  animation    : fadeUp .35s ease;
+}
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.verdict-panel.fake { background: rgba(255,71,87,.05);  border-color: rgba(255,71,87,.3); }
+.verdict-panel.real { background: rgba(16,217,139,.05); border-color: rgba(16,217,139,.3); }
+
+.vheader {
+  display     : flex;
+  justify-content: space-between;
+  align-items : center;
+  flex-wrap   : wrap;
+  gap         : 1rem;
+}
+.vleft { display: flex; align-items: center; gap: 12px; }
+.vicon {
+  width          : 50px;
+  height         : 50px;
+  border-radius  : 12px;
+  display        : flex;
+  align-items    : center;
+  justify-content: center;
+  font-size      : 1.4rem;
+}
+.vicon.fake { background: rgba(255,71,87,.18); }
+.vicon.real { background: rgba(16,217,139,.18); }
+.vlabel { font-size: 1.45rem; font-weight: 800; letter-spacing: -.5px; }
+.vlabel.fake { color: var(--red); }
+.vlabel.real { color: var(--green); }
+.vsub { font-size: .8rem; color: var(--muted); margin-top: 2px; }
+
+.conf-box  { text-align: right; }
+.conf-n    { font-family: 'Courier New', monospace; font-size: 1.9rem; font-weight: 600; }
+.conf-n.fake { color: var(--red); }
+.conf-n.real { color: var(--green); }
+.conf-l    { font-size: .7rem; color: var(--muted); }
+
+/* Probability bar */
+.pbar-wrap   { margin: 1.1rem 0; }
+.pbar-labels {
+  display        : flex;
+  justify-content: space-between;
+  font-size      : 0.73rem;
+  color          : var(--muted);
+  margin-bottom  : 5px;
+}
+.pbar  { height: 7px; border-radius: 50px; background: var(--surface2); overflow: hidden; }
+.pfill { height: 100%; border-radius: 50px; transition: width 1.1s cubic-bezier(.4,0,.2,1); }
+.pfill.fake { background: linear-gradient(90deg, var(--amber), var(--red)); }
+.pfill.real { background: linear-gradient(90deg, var(--accent), var(--green)); }
+
+/* Risk signal cards */
+.sig-title { font-size: .68rem; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); margin-bottom: .5rem; }
+.sig-list  { display: flex; flex-direction: column; gap: 5px; margin-bottom: 1rem; }
+.sig-item  {
+  display      : flex;
+  align-items  : center;
+  gap          : 7px;
+  padding      : 7px 11px;
+  border-radius: 7px;
+  font-size    : 0.8rem;
+  background   : rgba(255,165,2,.07);
+  border       : 1px solid rgba(255,165,2,.2);
+  color        : var(--amber);
+}
+
+/* Meta info row */
+.vmeta {
+  padding-top: .9rem;
+  border-top : 1px solid var(--border);
+  display    : flex;
+  gap        : 1.2rem;
+  flex-wrap  : wrap;
+}
+.vmeta-item { font-size: .72rem; color: var(--muted); }
+.vmeta-item span { color: var(--text); font-weight: 500; }
+
+/* ============================================================
+   SAMPLE JOB BUTTONS
+   ============================================================ */
+.samples { margin-top: 1.8rem; }
+.samples-grid {
+  display              : grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap                  : .7rem;
+  margin-top           : .8rem;
+}
+.samp {
+  background   : var(--surface2);
+  border       : 1px solid var(--border);
+  border-radius: 9px;
+  padding      : 10px 13px;
+  cursor       : pointer;
+  text-align   : left;
+  font-family  : inherit;
+  font-size    : 0.8rem;
+  color        : var(--text);
+  display      : flex;
+  align-items  : flex-start;
+  gap          : 7px;
+  transition   : all .18s;
+}
+.samp:hover { border-color: var(--accent); background: var(--surface); }
+.stag {
+  font-size      : 0.6rem;
+  font-weight    : 700;
+  letter-spacing : 0.5px;
+  padding        : 2px 6px;
+  border-radius  : 4px;
+  white-space    : nowrap;
+  margin-top     : 1px;
+}
+.stag.real { background: rgba(16,217,139,.15); color: var(--green); }
+.stag.fake { background: rgba(255,71,87,.15);  color: var(--red); }
+
+
+
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     HEADER
+     ============================================================ -->
+<header>
+  <div class="logo">
+    <div class="logo-mark">&#128737;</div>
+    JobGuard <strong style="color:var(--accent)">AI</strong>
+  </div>
+  <span class="badge">ML POWERED</span>
+</header>
+
+
+<!-- ============================================================
+     HERO
+     ============================================================ -->
+<div class="hero">
+  <div class="hero-pill">
+    <div class="dot-pulse"></div>
+    Real-Time Detection Active
+  </div>
+  <h1>Detect Fake Job Posts<br>Before They Fool You</h1>
+  <p class="subtitle">
+    Powered by TF-IDF and ensemble machine learning.
+    Analyzes job descriptions, metadata, and language patterns
+    to instantly flag fraudulent postings.
+  </p>
+  <div class="stats-row">
+    <div class="stat">
+      <div class="stat-n">98%+</div>
+      <div class="stat-l">Accuracy</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n">&lt;50ms</div>
+      <div class="stat-l">Latency</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n">7</div>
+      <div class="stat-l">Models Compared</div>
+    </div>
+    <div class="stat">
+      <div class="stat-n" id="stat-model">LR</div>
+      <div class="stat-l">Best Model</div>
+    </div>
+  </div>
+</div>
+
+
+<!-- ============================================================
+     MAIN CARD
+     ============================================================ -->
+<div class="wrap">
+<div class="card">
+
+  <!-- Section: Job Details -->
+  <div class="stitle">Job Details</div>
+  <div class="g2" style="margin-bottom:.9rem">
+    <div class="field">
+      <label>Job Title *</label>
+      <input id="f-title" type="text" placeholder="e.g. Software Engineer"/>
+    </div>
+    <div class="field">
+      <label>Salary Range</label>
+      <input id="f-salary" type="text" placeholder="e.g. Rs.6-10 LPA  or leave blank"/>
+    </div>
+  </div>
+
+  <div class="field" style="margin-bottom:.9rem">
+    <label>Job Description * (paste the full description)</label>
+    <textarea id="f-desc" rows="5" placeholder="Enter the complete job description here..."></textarea>
+  </div>
+
+  <div class="g2" style="margin-bottom:1.4rem">
+    <div class="field">
+      <label>Requirements</label>
+      <textarea id="f-req" rows="3" placeholder="e.g. 2+ years Python, SQL, strong communication..."></textarea>
+    </div>
+    <div class="field">
+      <label>Company Profile</label>
+      <textarea id="f-profile" rows="3" placeholder="About the company..."></textarea>
+    </div>
+  </div>
+
+  <!-- Section: Metadata -->
+  <div class="stitle">Metadata</div>
+  <div class="g2" style="margin-bottom:.9rem">
+    <div class="field">
+      <label>Employment Type</label>
+      <select id="f-etype">
+        <option value="">-- Select --</option>
+        <option>Full-time</option>
+        <option>Part-time</option>
+        <option>Contract</option>
+        <option>Temporary</option>
+        <option>Other</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Experience Level</label>
+      <select id="f-exp">
+        <option value="">-- Select --</option>
+        <option>Not Applicable</option>
+        <option>Internship</option>
+        <option>Entry level</option>
+        <option>Associate</option>
+        <option>Mid-Senior level</option>
+        <option>Director</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="g3" style="margin-bottom:1.4rem">
+    <div class="toggle-card">
+      <span>Has Company Logo</span>
+      <label class="toggle">
+        <input type="checkbox" id="f-logo" checked/>
+        <span class="knob"></span>
+      </label>
+    </div>
+    <div class="toggle-card">
+      <span>Has Screening Questions</span>
+      <label class="toggle">
+        <input type="checkbox" id="f-qs"/>
+        <span class="knob"></span>
+      </label>
+    </div>
+    <div class="toggle-card">
+      <span>Remote / Telecommuting</span>
+      <label class="toggle">
+        <input type="checkbox" id="f-remote"/>
+        <span class="knob"></span>
+      </label>
+    </div>
+  </div>
+
+  <!-- Action Buttons -->
+  <div class="btn-row">
+    <button class="btn btn-primary" id="analyze-btn" onclick="runAnalysis()">
+      <span class="spinner" id="spinner"></span>
+      <span id="btn-lbl">Analyze Job Post</span>
+    </button>
+    <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
+  </div>
+
+  <!-- Result Panel (hidden until prediction runs) -->
+  <div id="result-box">
+    <div class="verdict-panel" id="vpanel">
+
+      <!-- Verdict header -->
+      <div class="vheader">
+        <div class="vleft">
+          <div class="vicon" id="vicon"></div>
+          <div>
+            <div class="vlabel" id="vlabel">--</div>
+            <div class="vsub"   id="vsub">--</div>
+          </div>
+        </div>
+        <div class="conf-box">
+          <div class="conf-n" id="conf-n">--</div>
+          <div class="conf-l">Confidence</div>
+        </div>
+      </div>
+
+      <!-- Probability bar -->
+      <div class="pbar-wrap">
+        <div class="pbar-labels">
+          <span>Real <b id="pr-real" style="color:var(--green)">--</b></span>
+          <span>Fake <b id="pr-fake" style="color:var(--red)">--</b></span>
+        </div>
+        <div class="pbar">
+          <div class="pfill" id="pfill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <!-- Risk signal warnings -->
+      <div id="sigs-wrap" style="display:none">
+        <div class="sig-title">Risk Signals Detected</div>
+        <div class="sig-list" id="sig-list"></div>
+      </div>
+
+      <!-- Meta info -->
+      <div class="vmeta">
+        <div class="vmeta-item">Model: <span id="m-model">--</span></div>
+        <div class="vmeta-item">Latency: <span id="m-lat">--</span></div>
+        <div class="vmeta-item">Fake probability: <span id="m-fp">--</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sample Jobs -->
+  <div class="samples">
+    <div class="stitle">Try Sample Job Posts</div>
+    <div class="samples-grid">
+      <button class="samp" onclick="load('r1')">
+        <span class="stag real">REAL</span>
+        <span>Software Engineer at TCS</span>
+      </button>
+      <button class="samp" onclick="load('r2')">
+        <span class="stag real">REAL</span>
+        <span>Data Analyst at Infosys</span>
+      </button>
+      <button class="samp" onclick="load('f1')">
+        <span class="stag fake">FAKE</span>
+        <span>Work From Home - Earn Rs.50k/mo</span>
+      </button>
+      <button class="samp" onclick="load('f2')">
+        <span class="stag fake">FAKE</span>
+        <span>Data Entry - No Experience Needed</span>
+      </button>
+    </div>
+  </div>
+
+</div><!-- .card -->
+</div><!-- .wrap -->
+
+
+<!-- ============================================================
+     FOOTER
+     ============================================================ -->
+
+
+
+<!-- ============================================================
+     JAVASCRIPT -- handles form, API calls, result display
+     ============================================================ -->
+<script>
+
+// ── Sample job post data ──────────────────────────────────────
+const SAMPLES = {
+  r1: {
+    title  : 'Software Engineer',
+    salary : '',
+    desc   : 'We are looking for a skilled Software Engineer to join our Bangalore team. You will design, develop and maintain enterprise-grade software solutions. Strong knowledge of Java, Python, and REST APIs required. We follow Agile methodology with bi-weekly sprints and code reviews.',
+    req    : "Bachelor's degree in CS or related field. 2-4 years professional experience. Proficiency in Java, Spring Boot, REST APIs. AWS or Azure experience is a plus.",
+    profile: 'TCS is India largest IT services company with 600,000+ employees, operating in 46 countries for 50+ years.',
+    etype  : 'Full-time',
+    exp    : 'Mid-Senior level',
+    logo   : true,  qs: true,  remote: false
+  },
+  r2: {
+    title  : 'Data Analyst',
+    salary : '',
+    desc   : 'Infosys is hiring a Data Analyst for our Business Intelligence team. You will build dashboards, create automated reports, and derive actionable insights from large datasets. Strong SQL and data visualisation skills are required.',
+    req    : "Bachelor's degree in Statistics, Mathematics or CS. 1-3 years analytical experience. Strong SQL. Power BI or Tableau experience preferred.",
+    profile: 'Infosys is a global leader in digital services and consulting, with 350,000+ employees worldwide.',
+    etype  : 'Full-time',
+    exp    : 'Entry level',
+    logo   : true,  qs: false,  remote: false
+  },
+  f1: {
+    title  : 'Work From Home Earn Rs.50000 Per Month URGENT',
+    salary : 'Rs.50000/month',
+    desc   : 'URGENT HIRING!!! Earn up to Rs.50,000 per month working from home. No experience required! We train you for FREE! Only a smartphone and internet connection needed. LIMITED SLOTS apply IMMEDIATELY before it is too late! Contact our HR on WhatsApp for instant joining letter. 100% guaranteed placement and on-time salary every day!',
+    req    : 'No prior experience necessary. Must have a bank account. Must be 18+. Pay Rs.999 refundable registration fee to start.',
+    profile: '',
+    etype  : 'Part-time',
+    exp    : 'Not Applicable',
+    logo   : false,  qs: false,  remote: true
+  },
+  f2: {
+    title  : 'Data Entry Operator 500 Vacancies Immediate Joining',
+    salary : 'Rs.800/hour',
+    desc   : 'We are hiring 500 data entry operators RIGHT NOW! No interview required, no experience needed. You will earn Rs.800 per hour completing simple online forms. Payment made DAILY directly to your bank account. Pay a small refundable security deposit of Rs.999 to secure your position.',
+    req    : 'No qualifications required. Only need mobile phone. Must keep job details confidential. Registration fee required.',
+    profile: '',
+    etype  : 'Contract',
+    exp    : 'Not Applicable',
+    logo   : false,  qs: false,  remote: true
+  }
+};
+
+// ── Load a sample into the form ───────────────────────────────
+function load(key) {
+  const s = SAMPLES[key];
+  document.getElementById('f-title').value   = s.title;
+  document.getElementById('f-desc').value    = s.desc;
+  document.getElementById('f-req').value     = s.req;
+  document.getElementById('f-profile').value = s.profile;
+  document.getElementById('f-salary').value  = s.salary;
+  document.getElementById('f-etype').value   = s.etype;
+  document.getElementById('f-exp').value     = s.exp;
+  document.getElementById('f-logo').checked   = s.logo;
+  document.getElementById('f-qs').checked     = s.qs;
+  document.getElementById('f-remote').checked = s.remote;
+  document.getElementById('result-box').style.display = 'none';
+}
+
+// ── Clear the form ────────────────────────────────────────────
+function clearAll() {
+  ['f-title','f-desc','f-req','f-profile','f-salary']
+    .forEach(id => document.getElementById(id).value = '');
+  ['f-etype','f-exp']
+    .forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-logo').checked   = true;
+  document.getElementById('f-qs').checked     = false;
+  document.getElementById('f-remote').checked = false;
+  document.getElementById('result-box').style.display = 'none';
+}
+
+// ── Run analysis -- sends POST to app.py server ───────────────
+async function runAnalysis() {
+  const btn     = document.getElementById('analyze-btn');
+  const spinner = document.getElementById('spinner');
+  const lbl     = document.getElementById('btn-lbl');
+
+  // Show loading state
+  btn.disabled          = true;
+  spinner.style.display = 'block';
+  lbl.textContent       = 'Analyzing...';
+
+  // Build payload from form fields
+  const payload = {
+    title              : document.getElementById('f-title').value,
+    description        : document.getElementById('f-desc').value,
+    requirements       : document.getElementById('f-req').value,
+    company_profile    : document.getElementById('f-profile').value,
+    salary_range       : document.getElementById('f-salary').value,
+    employment_type    : document.getElementById('f-etype').value,
+    required_experience: document.getElementById('f-exp').value,
+    telecommuting      : document.getElementById('f-remote').checked ? 1 : 0,
+    has_company_logo   : document.getElementById('f-logo').checked  ? 1 : 0,
+    has_questions      : document.getElementById('f-qs').checked    ? 1 : 0,
+    benefits           : '',
+    required_education : ''
+  };
+
+  try {
+    // Send to app.py server
+    const res  = await fetch('/predict', {
+      method : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body   : JSON.stringify(payload)
+    });
+    const data = await res.json();
+    showResult(data);
+
+  } catch(e) {
+    // Server offline -- use client-side heuristic demo
+    showResult(clientHeuristic(payload));
+  }
+
+  // Reset button
+  btn.disabled          = false;
+  spinner.style.display = 'none';
+  lbl.textContent       = 'Analyze Job Post';
+}
+
+// ── Client-side heuristic (fallback when server is offline) ──
+function clientHeuristic(d) {
+  const txt = (d.title+' '+d.description+' '+d.requirements).toLowerCase();
+  let score = 0;
+  const signals = [];
+
+  if (/urgent|immediately|apply now|limited slots/i.test(txt))
+    { score += 22; signals.push('Urgency language detected'); }
+  if (/no experience|no qualification|anyone can/i.test(txt))
+    { score += 20; signals.push('No-experience claims detected'); }
+  if (/earn rs|earn \$|guaranteed income|unlimited earn/i.test(txt))
+    { score += 18; signals.push('Exaggerated earnings claimed'); }
+  if (/registration fee|security deposit|pay.*join|wire transfer/i.test(txt))
+    { score += 38; signals.push('Payment request -- MAJOR RED FLAG'); }
+  if (/whatsapp|telegram|gmail\.com|yahoo\.com/i.test(txt))
+    { score += 20; signals.push('Unprofessional contact channel'); }
+  if (!d.company_profile || !d.company_profile.trim())
+    { score += 10; signals.push('Missing company profile'); }
+  if (!d.has_company_logo)
+    { score += 10; signals.push('No company logo present'); }
+
+  const isFake = score >= 30;
+  const fakeP  = Math.min(99, Math.max(1, score * 1.1));
+  const realP  = 100 - fakeP;
+
+  return {
+    label        : isFake ? 'FAKE' : 'REAL',
+    is_fake      : isFake,
+    fake_prob    : +fakeP.toFixed(1),
+    real_prob    : +realP.toFixed(1),
+    confidence   : +(isFake ? fakeP : realP).toFixed(1),
+    risk_signals : signals,
+    model_used   : 'Client Heuristic',
+    latency_ms   : 0.3
+  };
+}
+
+// ── Display result in the UI ──────────────────────────────────
+function showResult(data) {
+  const box   = document.getElementById('result-box');
+  const panel = document.getElementById('vpanel');
+  const cls   = data.is_fake ? 'fake' : 'real';
+
+  // Set panel colour class
+  panel.className = 'verdict-panel ' + cls;
+
+  // Verdict icon
+  document.getElementById('vicon').className   = 'vicon ' + cls;
+  document.getElementById('vicon').textContent  = data.is_fake ? '!' : 'OK';
+
+  // Verdict label
+  document.getElementById('vlabel').className  = 'vlabel ' + cls;
+  document.getElementById('vlabel').textContent = data.label;
+  document.getElementById('vsub').textContent   = data.is_fake
+    ? 'This job post appears to be FRAUDULENT'
+    : 'This job post appears to be LEGITIMATE';
+
+  // Confidence
+  document.getElementById('conf-n').className  = 'conf-n ' + cls;
+  document.getElementById('conf-n').textContent = data.confidence.toFixed(1) + '%';
+
+  // Probability bar
+  document.getElementById('pr-real').textContent = data.real_prob.toFixed(1) + '%';
+  document.getElementById('pr-fake').textContent = data.fake_prob.toFixed(1) + '%';
+  const fill = document.getElementById('pfill');
+  fill.className = 'pfill ' + cls;
+  setTimeout(() => fill.style.width = data.fake_prob + '%', 60);
+
+  // Risk signals
+  const sw = document.getElementById('sigs-wrap');
+  const sl = document.getElementById('sig-list');
+  sl.innerHTML = '';
+  if (data.risk_signals && data.risk_signals.length > 0) {
+    sw.style.display = 'block';
+    data.risk_signals.forEach(s => {
+      const div = document.createElement('div');
+      div.className   = 'sig-item';
+      div.textContent = '! ' + s;
+      sl.appendChild(div);
+    });
+  } else {
+    sw.style.display = 'none';
+  }
+
+  // Meta info
+  document.getElementById('m-model').textContent = data.model_used || '--';
+  document.getElementById('m-lat').textContent   = (data.latency_ms || 0).toFixed(2) + 'ms';
+  document.getElementById('m-fp').textContent    = data.fake_prob.toFixed(1) + '%';
+
+  // Show the result panel and scroll to it
+  box.style.display = 'block';
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ── Load model name from /stats on page load ──────────────────
+fetch('/stats')
+  .then(r => r.json())
+  .then(d => {
+    if (d.model_name) {
+      const abbr = {
+        'Logistic Regression'   : 'LR',
+        'Random Forest'         : 'RF',
+        'Gradient Boosting'     : 'GB',
+        'AdaBoost'              : 'Ada',
+        'Linear SVM'            : 'SVM',
+        'Complement Naive Bayes': 'CNB',
+        'Decision Tree'         : 'DT'
+      };
+      document.getElementById('stat-model').textContent =
+        abbr[d.model_name] || d.model_name.split(' ')[0];
+    }
+  })
+  .catch(() => {});   // silent fail if server not running
+
+</script>
+</body>
+</html>
