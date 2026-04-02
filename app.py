@@ -83,6 +83,110 @@ print(f"Struct attrs : {KEPT_STRUCT}\n")
 
 
 # =============================================================================
+# OPTIONAL BERT MODEL (loaded on demand)
+# =============================================================================
+
+_BERT_DIR = os.path.join(_BASE, "models", "bert")
+_BERT = {
+    "model": None,
+    "tokenizer": None,
+    "device": None,
+    "ready": False,
+    "error": None,
+}
+
+def _bert_available() -> bool:
+    return os.path.isdir(_BERT_DIR)
+
+def _load_bert():
+    if _BERT["ready"] or _BERT["error"]:
+        return
+    if not _bert_available():
+        _BERT["error"] = (
+            "BERT model not found. Run: python notebooks/train_bert.py"
+        )
+        return
+    try:
+        import torch
+        from transformers import AutoTokenizer, AutoModelForSequenceClassification
+    except Exception:
+        _BERT["error"] = (
+            "BERT dependencies missing. Install: pip install torch transformers"
+        )
+        return
+
+    tokenizer = AutoTokenizer.from_pretrained(_BERT_DIR)
+    model = AutoModelForSequenceClassification.from_pretrained(_BERT_DIR)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    model.eval()
+
+    _BERT.update({
+        "model": model,
+        "tokenizer": tokenizer,
+        "device": device,
+        "ready": True,
+        "error": None,
+    })
+
+def _bert_label_indices(model) -> tuple:
+    """
+    Returns (real_idx, fake_idx) based on model.config.id2label if available.
+    Defaults to (0, 1) if labels are not explicit.
+    """
+    fake_idx = 1
+    real_idx = 0
+    id2label = getattr(model.config, "id2label", None)
+    if isinstance(id2label, dict):
+        for idx, label in id2label.items():
+            if "fake" in str(label).lower():
+                fake_idx = int(idx)
+                real_idx = 1 - fake_idx
+                break
+    return real_idx, fake_idx
+
+def _combine_text_for_bert(data: dict) -> str:
+    parts = []
+    for col in TEXT_COLS:
+        val = str(data.get(col, "")).strip()
+        if val:
+            parts.append(val)
+    return " ".join(parts)
+
+def _bert_predict(text: str) -> dict:
+    _load_bert()
+    if not _BERT["ready"]:
+        return {"error": _BERT["error"] or "BERT not available"}
+
+    import torch
+    tokenizer = _BERT["tokenizer"]
+    model = _BERT["model"]
+    device = _BERT["device"]
+
+    inputs = tokenizer(
+        text,
+        truncation=True,
+        padding=True,
+        max_length=256,
+        return_tensors="pt",
+    )
+    inputs = {k: v.to(device) for k, v in inputs.items()}
+    with torch.no_grad():
+        outputs = model(**inputs)
+        logits = outputs.logits
+        probs = torch.softmax(logits, dim=-1).cpu().numpy()[0]
+
+    real_idx, fake_idx = _bert_label_indices(model)
+    real_p = float(probs[real_idx])
+    fake_p = float(probs[fake_idx])
+
+    return {
+        "fake_prob": fake_p,
+        "real_prob": real_p,
+    }
+
+
+# =============================================================================
 # PREPROCESSING FOR REAL-TIME PREDICTION
 # =============================================================================
 # This must produce the EXACT SAME features as training.
@@ -231,7 +335,7 @@ def detect_signals(data: dict) -> list:
 # FULL PREDICTION FUNCTION
 # =============================================================================
 
-def predict(data: dict) -> dict:
+def predict(data: dict, model_choice: str = "classic") -> dict:
     """
     Complete prediction pipeline for one job post.
 
@@ -251,19 +355,33 @@ def predict(data: dict) -> dict:
     """
     t0 = time.perf_counter()
 
-    # Preprocess and get feature matrix
-    X_sel = preprocess_for_prediction(data)
+    model_choice = (model_choice or "classic").lower()
 
-    # Model prediction
-    pred = MODEL.predict(X_sel)[0]          # 0 = real, 1 = fake
+    if model_choice in ("bert", "transformer"):
+        combined_text = _combine_text_for_bert(data)
+        bert_out = _bert_predict(combined_text)
+        if "error" in bert_out:
+            return {"error": bert_out["error"]}
 
-    try:
-        prob   = MODEL.predict_proba(X_sel)[0]
-        fake_p = float(prob[1])
-        real_p = float(prob[0])
-    except Exception:
-        fake_p = float(pred)
-        real_p = 1.0 - fake_p
+        fake_p = bert_out["fake_prob"]
+        real_p = bert_out["real_prob"]
+        pred = 1 if fake_p >= 0.5 else 0
+        model_used = "BERT"
+    else:
+        # Preprocess and get feature matrix
+        X_sel = preprocess_for_prediction(data)
+
+        # Model prediction
+        pred = MODEL.predict(X_sel)[0]          # 0 = real, 1 = fake
+
+        try:
+            prob   = MODEL.predict_proba(X_sel)[0]
+            fake_p = float(prob[1])
+            real_p = float(prob[0])
+        except Exception:
+            fake_p = float(pred)
+            real_p = 1.0 - fake_p
+        model_used = MODEL_NAME
 
     elapsed_ms = (time.perf_counter() - t0) * 1000
 
@@ -279,7 +397,7 @@ def predict(data: dict) -> dict:
         "real_prob"   : round(real_p    * 100, 1),
         "confidence"  : round(confidence * 100, 1),
         "risk_signals": signals,
-        "model_used"  : MODEL_NAME,
+        "model_used"  : model_used,
         "latency_ms"  : round(elapsed_ms, 2),
     }
 
@@ -360,6 +478,7 @@ class JobDetectorHandler(BaseHTTPRequestHandler):
                                     "status"     : "ready",
                                     "text_cols"  : TEXT_COLS,
                                     "struct_cols": KEPT_STRUCT,
+                                    "bert_ready" : _bert_available(),
                                 }))
         else:
             self._send_response(404, "text/plain", "404 Not Found")
@@ -371,7 +490,13 @@ class JobDetectorHandler(BaseHTTPRequestHandler):
                 length   = int(self.headers.get("Content-Length", 0))
                 raw_body = self.rfile.read(length)
                 data     = json.loads(raw_body.decode("utf-8"))
-                result   = predict(data)
+                model_choice = data.get("model")
+                result   = predict(data, model_choice=model_choice)
+
+                if "error" in result:
+                    self._send_response(503, "application/json",
+                                       json.dumps(result))
+                    return
 
                 # Print prediction to terminal for monitoring
                 print(f"  [{result['label']}] fake={result['fake_prob']}%  "

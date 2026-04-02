@@ -307,6 +307,7 @@ select option { background: var(--surface2); }
   gap      : .9rem;
   margin-top: 1.4rem;
   flex-wrap: wrap;
+  align-items: center;
 }
 .btn {
   flex          : 1;
@@ -337,6 +338,24 @@ select option { background: var(--surface2); }
   border    : 1px solid var(--border);
 }
 .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Model badge */
+.model-badge {
+  font-size      : 0.7rem;
+  letter-spacing : 0.6px;
+  text-transform : uppercase;
+  padding        : 6px 10px;
+  border-radius  : 999px;
+  border         : 1px solid var(--border2);
+  background     : rgba(0,212,255,.08);
+  color          : var(--accent);
+  white-space    : nowrap;
+}
+.model-badge[data-mode="bert"] {
+  background: rgba(124,58,237,.12);
+  border-color: rgba(124,58,237,.35);
+  color: #c4b5fd;
+}
 
 /* Spinner */
 .spinner {
@@ -592,6 +611,16 @@ select option { background: var(--surface2); }
     </div>
   </div>
 
+  <div class="g2" style="margin-bottom:1.4rem">
+    <div class="field" style="grid-column: span 2;">
+      <label>Model</label>
+      <select id="f-model">
+        <option value="classic">Classic (TF-IDF)</option>
+        <option value="bert">BERT (transformer)</option>
+      </select>
+    </div>
+  </div>
+
   <div class="g3" style="margin-bottom:1.4rem">
     <div class="toggle-card">
       <span>Has Company Logo</span>
@@ -622,6 +651,7 @@ select option { background: var(--surface2); }
       <span class="spinner" id="spinner"></span>
       <span id="btn-lbl">Analyze Job Post</span>
     </button>
+    <span class="model-badge" id="model-badge" data-mode="classic">Classic</span>
     <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
   </div>
 
@@ -774,6 +804,8 @@ function clearAll() {
     .forEach(id => document.getElementById(id).value = '');
   ['f-etype','f-exp']
     .forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-model').value = 'classic';
+  setModelBadge('classic');
   document.getElementById('f-logo').checked   = true;
   document.getElementById('f-qs').checked     = false;
   document.getElementById('f-remote').checked = false;
@@ -793,6 +825,7 @@ async function runAnalysis() {
 
   // Build payload from form fields
   const payload = {
+    model              : document.getElementById('f-model').value,
     title              : document.getElementById('f-title').value,
     description        : document.getElementById('f-desc').value,
     requirements       : document.getElementById('f-req').value,
@@ -815,7 +848,11 @@ async function runAnalysis() {
       body   : JSON.stringify(payload)
     });
     const data = await res.json();
-    showResult(data);
+    if (!res.ok || data.error) {
+      showError(data.error || 'Prediction failed');
+    } else {
+      showResult(data);
+    }
 
   } catch(e) {
     // Server offline -- use client-side heuristic demo
@@ -866,6 +903,30 @@ function clientHeuristic(d) {
 }
 
 // ── Display result in the UI ──────────────────────────────────
+// -- Display an error panel (BERT missing or server issue) --
+function showError(msg) {
+  const box   = document.getElementById('result-box');
+  const panel = document.getElementById('vpanel');
+
+  panel.className = 'verdict-panel fake';
+  document.getElementById('vicon').className   = 'vicon fake';
+  document.getElementById('vicon').textContent = '!';
+  document.getElementById('vlabel').className  = 'vlabel fake';
+  document.getElementById('vlabel').textContent = 'ERROR';
+  document.getElementById('vsub').textContent   = msg || 'Prediction failed';
+  document.getElementById('conf-n').textContent = '--';
+  document.getElementById('pr-real').textContent = '--';
+  document.getElementById('pr-fake').textContent = '--';
+  document.getElementById('pfill').style.width = '0%';
+  document.getElementById('sigs-wrap').style.display = 'none';
+  document.getElementById('m-model').textContent = '--';
+  document.getElementById('m-lat').textContent   = '--';
+  document.getElementById('m-fp').textContent    = '--';
+
+  box.style.display = 'block';
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
 function showResult(data) {
   const box   = document.getElementById('result-box');
   const panel = document.getElementById('vpanel');
@@ -922,6 +983,17 @@ function showResult(data) {
   box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+function setModelBadge(value) {
+  const badge = document.getElementById('model-badge');
+  const v = (value || 'classic').toLowerCase();
+  badge.dataset.mode = v;
+  badge.textContent = v === 'bert' ? 'BERT' : 'Classic';
+}
+
+document.getElementById('f-model').addEventListener('change', (e) => {
+  setModelBadge(e.target.value);
+});
+
 // ── Load model name from /stats on page load ──────────────────
 fetch('/stats')
   .then(r => r.json())
@@ -939,6 +1011,17 @@ fetch('/stats')
       document.getElementById('stat-model').textContent =
         abbr[d.model_name] || d.model_name.split(' ')[0];
     }
+    if (d.bert_ready === false) {
+      const opt = document.querySelector('#f-model option[value="bert"]');
+      if (opt) {
+        opt.disabled = true;
+        opt.textContent = 'BERT (not trained)';
+      }
+      const sel = document.getElementById('f-model');
+      if (sel.value === 'bert') sel.value = 'classic';
+      setModelBadge('classic');
+    }
+    setModelBadge(document.getElementById('f-model').value);
   })
   .catch(() => {});   // silent fail if server not running
 

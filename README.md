@@ -58,12 +58,14 @@ fake-job-detection/
 │   └── fake_job_postings.csv     # Dataset (not tracked by git)
 ├── notebooks/
 │   ├── train_and_evaluate.py     # Complete ML training pipeline
+│   ├── train_bert.py             # Optional BERT fine-tuning script
 │   └── figures/                  # Evaluation charts (auto-generated)
 ├── utils/
 │   ├── __init__.py
 │   └── preprocessor.py           # Text cleaning + TF-IDF feature engineering
 ├── models/                       # Created after training (not tracked by git)
 │   ├── best_model.pkl            # Trained model bundle
+│   ├── bert/                     # Optional BERT model (saved by train_bert.py)
 │   ├── tfidf_vectorizer.pkl
 │   ├── feature_selector.pkl
 │   └── model_report.txt
@@ -146,6 +148,20 @@ Takes 3–5 minutes. Output:
 PIPELINE COMPLETE  |  Best: Logistic Regression  |  F1=0.8990
 ```
 
+### Step 2b — Train BERT model (optional)
+
+Install dependencies:
+
+```bash
+pip install torch transformers
+```
+
+```bash
+python notebooks/train_bert.py
+```
+
+This saves a transformer model to `models/bert/`.
+
 ### Step 3 — Start the web app
 
 ```bash
@@ -157,6 +173,10 @@ python app.py
 ```
 http://localhost:8080
 ```
+
+### Step 5 — Use BERT for predictions (optional)
+
+Send `model: "bert"` in the JSON body to use the BERT model.
 
 ---
 
@@ -239,6 +259,7 @@ Evaluate & Save Best Model
 
 ```json
 {
+  "model": "bert",
   "title": "Software Engineer",
   "description": "We are hiring...",
   "requirements": "2+ years Python...",
