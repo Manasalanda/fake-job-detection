@@ -109,6 +109,30 @@ pip install pandas numpy scikit-learn matplotlib seaborn joblib scipy
 python -c "import pandas, numpy, sklearn, matplotlib, seaborn, joblib, scipy; print('All OK')"
 ```
 
+### Running with Docker
+
+If you prefer to run the application in a container:
+
+1. **Build the Docker image** (after training the models locally):
+
+```bash
+docker build -t fake-job-detection .
+```
+
+2. **Run the container**:
+
+```bash
+docker run -p 8080:8080 fake-job-detection
+```
+
+3. **Open in browser**:
+
+```
+http://localhost:8080
+```
+
+> **Note:** Train the models (Steps 1-2 in Usage) before building the Docker image, as the `models/` directory is not tracked in Git.
+
 ---
 
 ## Usage
@@ -346,7 +370,7 @@ scipy>=1.7.0
 - [ ] SHAP values for prediction explainability
 - [ ] SMOTE oversampling for better minority class recall
 - [ ] GridSearchCV hyperparameter tuning
-- [ ] Docker containerization for cloud deployment
+- [x] Docker containerization for cloud deployment
 - [ ] Live job post scraping from Naukri / LinkedIn
 - [ ] Browser extension to flag fake jobs in real time
 
